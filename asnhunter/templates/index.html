@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASN Hunter</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#111827;--mute:#6b7280;--line:#e5e7eb;--accent:#2563eb;
+        --mal:#b91c1c;--sus:#c2410c;--low:#a16207;--info:#475569;--ben:#15803d}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e5e7eb;--mute:#9ca3af;--line:#2a2f3a;--accent:#60a5fa;
+        --mal:#f87171;--sus:#fb923c;--low:#facc15;--info:#94a3b8;--ben:#4ade80}}
+  *{box-sizing:border-box} body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  header h1{font-size:16px;margin:0 8px 0 0} input,select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+  button{cursor:pointer} button.primary{background:var(--accent);border-color:var(--accent);color:#fff} button:disabled{opacity:.5;cursor:wait}
+  label.chk{display:flex;gap:6px;align-items:center;color:var(--mute)}
+  .layout{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+  aside .scan{padding:8px;border-radius:6px;cursor:pointer;border:1px solid transparent} aside .scan:hover{background:var(--bg)}
+  aside .scan.active{border-color:var(--accent)} .mute{color:var(--mute)} .small{font-size:12px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+  .stat b{display:block;font-size:22px} .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .chip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px}
+  .chip.ok{border-color:var(--ben);color:var(--ben)} .chip.bad{border-color:var(--mal);color:var(--mal)} .chip.skip{color:var(--mute)}
+  .banner{padding:10px 12px;border-radius:8px;margin-bottom:10px;border:1px solid var(--sus);color:var(--sus)}
+  .banner.err{border-color:var(--mal);color:var(--mal)}
+  .tabs{display:flex;gap:4px;margin:12px 0 8px} .tabs button{border-radius:6px 6px 0 0} .tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap;user-select:none} tr.row{cursor:pointer} tr.row:hover{background:var(--bg)}
+  .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
+  .malicious{color:var(--mal)} .suspicious{color:var(--sus)} .low-risk{color:var(--low)} .informational{color:var(--info)} .benign{color:var(--ben)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace} .tag{display:inline-block;background:var(--bg);border-radius:4px;padding:0 6px;margin:1px 2px 1px 0;font-size:12px}
+  .pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:8px}
+  #drawer{position:fixed;top:0;right:0;width:min(640px,100%);height:100%;background:var(--card);border-left:1px solid var(--line);padding:16px;overflow:auto;transform:translateX(100%);transition:transform .18s;z-index:10;box-shadow:-8px 0 24px rgba(0,0,0,.15)}
+  #drawer.open{transform:none} .kv{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;margin:10px 0}
+  a{color:var(--accent)}
+  .kv div:nth-child(odd){color:var(--mute)} .right{margin-left:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>ASN Hunter</h1>
+  <input id="asn" placeholder="AS13335" size="14" autocomplete="off">
+  <button class="primary" id="scanBtn">Scan</button>
+  <label class="chk"><input type="checkbox" id="enrich" checked> per-IP enrichment</label>
+  <label class="chk">max IPs <input type="number" id="maxEnrich" value="300" min="0" max="5000" style="width:80px"></label>
+  <span id="msg" class="mute small right"></span>
+</header>
+<div class="layout">
+  <aside class="card"><b>Scan history</b><div id="scans" style="margin-top:8px"></div></aside>
+  <main>
+    <div id="empty" class="card mute">Enter an ASN above (for example <span class="mono">AS13335</span>) and click Scan, or pick a previous scan from the history on the left.</div>
+    <div id="view" hidden>
+      <div class="card">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:baseline">
+          <h2 id="title" style="margin:0;font-size:18px"></h2><span id="sub" class="mute small"></span>
+          <span class="right"></span>
+          <a id="dlCsv"><button>CSV</button></a><a id="dlXlsx"><button>Excel</button></a>
+        </div>
+        <div id="banners" style="margin-top:8px"></div>
+        <div id="progress" class="mute small"></div>
+        <div class="cards" id="stats" style="margin-top:10px"></div>
+        <div class="chips" id="sources"></div>
+      </div>
+      <div class="tabs"><button data-tab="ips" class="on">IPs</button><button data-tab="net">Network findings</button><button data-tab="pfx">Prefixes</button></div>
+      <div class="card" id="tab-ips">
+        <div class="filters">
+          <input id="q" placeholder="IP / hostname / tag search" size="26">
+          <select id="fVerdict"><option value="">all verdicts</option><option value="malicious">malicious</option><option value="suspicious">suspicious</option><option value="low-risk">low-risk</option><option value="informational">informational</option><option value="benign">benign</option></select>
+          <select id="fCat"><option value="">all categories</option></select>
+          <select id="fSrc"><option value="">all sources</option></select>
+          <select id="fPfx"><option value="">all prefixes</option></select>
+          <label class="chk">min score <input type="number" id="fScore" value="0" min="0" max="100" style="width:64px"></label>
+          <label class="chk"><input type="checkbox" id="fNew"> new since last scan</label>
+        </div>
+        <div style="overflow:auto"><table id="tbl"><thead><tr>
+          <th data-s="ip">IP</th><th data-s="verdict">Verdict</th><th data-s="score">Score</th><th data-s="confidence">Conf.</th>
+          <th data-s="categories">Categories</th><th data-s="sources">Sources</th><th data-s="prefix">Prefix</th><th>Ports</th><th data-s="first_seen">First seen</th></tr></thead><tbody></tbody></table></div>
+        <div class="pager"><span id="count" class="mute small"></span><button id="prev">&larr;</button><span id="pg"></span><button id="next">&rarr;</button></div>
+      </div>
+      <div class="card" id="tab-net" hidden><div style="overflow:auto"><table><thead><tr><th>ASN prefix</th><th>Listed network</th><th>Relation</th><th>Source</th><th>Detail</th></tr></thead><tbody id="netBody"></tbody></table></div></div>
+      <div class="card" id="tab-pfx" hidden><div style="overflow:auto"><table><thead><tr><th>Prefix</th><th>Flagged IPs</th><th>Malicious</th><th>Network findings</th></tr></thead><tbody id="pfxBody"></tbody></table></div></div>
+    </div>
+  </main>
+</div>
+<div id="drawer"></div>
+<script>
+// All feed/API text is untrusted: we only ever write it with textContent.
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) { if (k === 'class') n.className = v; else if (k === 'on') for (const [e, f] of Object.entries(v)) n.addEventListener(e, f); else n.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+};
+const badge = v => el('span', {class: 'badge ' + v}, v);
+const state = {id: null, page: 1, per: 50, sort: 'score', order: 'desc', total: 0, timer: null};
+const api = async (path, opts) => { const r = await fetch(path, opts); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
+
+function params() {
+  const p = new URLSearchParams({q: $('#q').value, verdict: $('#fVerdict').value, category: $('#fCat').value, source: $('#fSrc').value,
+    prefix: $('#fPfx').value, min_score: $('#fScore').value || 0, new_only: $('#fNew').checked ? 1 : 0, sort: state.sort, order: state.order});
+  return p;
+}
+
+async function loadScans() {
+  const scans = await api('/api/scans'); const box = $('#scans'); box.replaceChildren();
+  if (!scans.length) box.append(el('div', {class: 'mute small'}, 'no scans yet'));
+  for (const s of scans) box.append(el('div', {class: 'scan' + (s.id === state.id ? ' active' : ''), on: {click: () => openScan(s.id)}},
+    el('b', {}, 'AS' + s.asn), el('span', {class: 'mute small'}, '  #' + s.id + ' · ' + s.status), el('br'),
+    el('span', {class: 'small'}, (s.holder || '').slice(0, 34)), el('br'),
+    el('span', {class: 'mute small'}, s.started_at.replace('T', ' ').slice(0, 16) + ' · '), el('span', {class: 'small malicious'}, s.malicious_count + ' mal')));
+}
+
+async function openScan(id) {
+  state.id = id; state.page = 1; clearInterval(state.timer);
+  $('#empty').hidden = true; $('#view').hidden = false; closeDrawer();
+  await refreshMeta();
+  const m = await api('/api/scans/' + id);
+  if (m.status === 'running') { state.timer = setInterval(async () => { const x = await refreshMeta(); if (x.status !== 'running') { clearInterval(state.timer); loadScans(); loadTables(); } }, 2000); }
+  else loadTables();
+  loadScans();
+}
+
+async function refreshMeta() {
+  const m = await api('/api/scans/' + state.id);
+  $('#title').textContent = 'AS' + m.asn; $('#sub').textContent = [m.holder, m.rir, '#' + m.id + ' · ' + m.started_at.replace('T', ' ')].filter(Boolean).join(' · ');
+  $('#progress').textContent = m.status === 'running' ? '⏳ ' + (m.progress || '') : (m.status === 'failed' ? '' : '');
+  const b = $('#banners'); b.replaceChildren();
+  if (m.status === 'failed') b.append(el('div', {class: 'banner err'}, 'Scan failed: ' + (m.error || '')));
+  for (const f of m.asn_flags) b.append(el('div', {class: 'banner err'}, 'ASN-level flag (' + f.source + '): ' + f.detail));
+  for (const w of m.warnings) b.append(el('div', {class: 'banner'}, w));
+  const st = $('#stats'); st.replaceChildren();
+  for (const [label, v, cls] of [['Prefixes', m.prefix_count], ['Candidate IPs', m.candidate_count], ['Malicious', m.malicious_count, 'malicious'], ['Suspicious', m.suspicious_count, 'suspicious']])
+    st.append(el('div', {class: 'card stat'}, el('span', {class: 'mute small'}, label), el('b', {class: cls || ''}, v)));
+  const sc = $('#sources'); sc.replaceChildren();
+  for (const s of m.source_status) sc.append(el('span', {class: 'chip ' + (s.ok ? 'ok' : (s.note.startsWith('skipped') ? 'skip' : 'bad')), title: s.note || ''},
+    s.name + (s.ok ? ' · ' + (s.kind === 'feed' ? s.matched + ' hit' : s.rows + ' calls') + (s.origin === 'cache' ? ' (cache)' : '') : '')));
+  $('#dlCsv').href = '/api/scans/' + state.id + '/export.csv?' + params();
+  $('#dlXlsx').href = '/api/scans/' + state.id + '/export.xlsx?' + params();
+  return m;
+}
+
+async function loadTables() {
+  const f = await api('/api/scans/' + state.id + '/facets');
+  const fill = (sel, obj, label) => { const cur = sel.value; sel.replaceChildren(el('option', {value: ''}, label));
+    for (const [k, n] of Object.entries(obj).sort((a, b) => b[1] - a[1])) sel.append(el('option', {value: k}, k + ' (' + n + ')')); sel.value = cur; };
+  fill($('#fCat'), f.categories, 'all categories'); fill($('#fSrc'), f.sources, 'all sources'); fill($('#fPfx'), f.prefixes, 'all prefixes');
+  await loadIps();
+  const net = await api('/api/scans/' + state.id + '/net-findings'); const nb = $('#netBody'); nb.replaceChildren();
+  if (!net.length) nb.append(el('tr', {}, el('td', {colspan: 5, class: 'mute'}, 'no network-level findings')));
+  for (const n of net) nb.append(el('tr', {}, el('td', {class: 'mono'}, n.prefix), el('td', {class: 'mono'}, n.feed_net), el('td', {}, n.relation), el('td', {}, n.source), el('td', {}, n.detail)));
+  const px = await api('/api/scans/' + state.id + '/prefixes'); const pb = $('#pfxBody'); pb.replaceChildren();
+  for (const p of px) pb.append(el('tr', {}, el('td', {class: 'mono'}, p.prefix), el('td', {}, p.ips), el('td', {class: p.malicious ? 'malicious' : ''}, p.malicious), el('td', {}, p.net_findings)));
+}
+
+async function loadIps() {
+  const p = params(); p.set('page', state.page); p.set('per', state.per);
+  const d = await api('/api/scans/' + state.id + '/ips?' + p); state.total = d.total;
+  const tb = $('#tbl tbody'); tb.replaceChildren();
+  if (!d.rows.length) tb.append(el('tr', {}, el('td', {colspan: 9, class: 'mute'}, 'no matching IPs')));
+  for (const r of d.rows) tb.append(el('tr', {class: 'row', on: {click: () => showIp(r.ip)}},
+    el('td', {class: 'mono'}, r.ip, r.is_new ? el('span', {class: 'tag'}, 'new') : null), el('td', {}, badge(r.verdict)), el('td', {}, r.score),
+    el('td', {}, r.confidence + '% ' + r.confidence_label), el('td', {}, r.categories.map(c => el('span', {class: 'tag'}, c))),
+    el('td', {}, r.sources.join(', ')), el('td', {class: 'mono small'}, r.prefix), el('td', {class: 'small'}, r.ports.slice(0, 8).join(', ')),
+    el('td', {class: 'small'}, (r.first_seen || '').slice(0, 10))));
+  const pages = Math.max(1, Math.ceil(d.total / state.per));
+  $('#count').textContent = d.total + ' IPs'; $('#pg').textContent = state.page + ' / ' + pages;
+  $('#prev').disabled = state.page <= 1; $('#next').disabled = state.page >= pages;
+  $('#dlCsv').href = '/api/scans/' + state.id + '/export.csv?' + params(); $('#dlXlsx').href = '/api/scans/' + state.id + '/export.xlsx?' + params();
+}
+
+async function showIp(ip) {
+  const d = await api('/api/scans/' + state.id + '/ips/' + encodeURIComponent(ip)); const dr = $('#drawer'); dr.replaceChildren();
+  const kv = (k, v) => [el('div', {}, k), el('div', {}, v)];
+  dr.append(el('div', {style: 'display:flex;align-items:center;gap:10px'}, el('h2', {class: 'mono', style: 'margin:0;font-size:18px'}, d.ip), badge(d.verdict),
+    el('button', {class: 'right', on: {click: closeDrawer}}, 'Close')));
+  dr.append(el('div', {class: 'kv'}, kv('Score / confidence', d.score + ' / ' + d.confidence + '% (' + d.confidence_label + ')'), kv('Prefix', d.prefix), kv('Categories', d.categories.join(', ') || '-'),
+    kv('Open ports', d.ports.join(', ') || '-'), kv('Hostnames', d.hostnames.join(', ') || '-'), kv('Tags', d.tags.join(', ') || '-'), kv('CVEs (InternetDB)', d.vulns.join(', ') || '-'),
+    kv('First seen', d.first_seen), kv('Last observed', d.last_observed || '-'), kv('Benign flag', d.benign ? 'yes' : 'no')));
+  dr.append(el('h3', {}, 'Evidence'));
+  const t = el('table', {}, el('thead', {}, el('tr', {}, ...['Source', 'Category', 'Sev', 'Rel', 'Detail'].map(h => el('th', {}, h)))));
+  const tb = el('tbody'); for (const e of d.evidence) tb.append(el('tr', {}, el('td', {}, e.url && /^https?:\/\//.test(e.url) ? el('a', {href: e.url, target: '_blank', rel: 'noopener noreferrer'}, e.source) : e.source),
+    el('td', {}, e.category), el('td', {}, e.severity.toFixed(2)), el('td', {}, e.reliability.toFixed(2)), el('td', {class: 'small'}, (e.detail || '') + (e.observed_at ? ' [' + e.observed_at + ']' : ''))));
+  t.append(tb); dr.append(t);
+  dr.append(el('h3', {}, 'History (scans of this ASN)'));
+  dr.append(el('div', {}, d.history.map(h => el('div', {class: 'small'}, '#' + h.scan_id + ' · ' + h.started_at.replace('T', ' ') + ' · ', badge(h.verdict), ' score ' + h.score))));
+  dr.classList.add('open');
+}
+function closeDrawer() { $('#drawer').classList.remove('open'); }
+
+async function startScan() {
+  const btn = $('#scanBtn'); btn.disabled = true; $('#msg').textContent = '';
+  try {
+    const r = await api('/api/scans', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({asn: $('#asn').value, enrich: $('#enrich').checked, max_enrich: +$('#maxEnrich').value})});
+    await openScan(r.id);
+  } catch (e) { $('#msg').textContent = e.message; } finally { btn.disabled = false; }
+}
+
+$('#scanBtn').onclick = startScan; $('#asn').addEventListener('keydown', e => { if (e.key === 'Enter') startScan(); });
+let debounce; for (const id of ['q', 'fVerdict', 'fCat', 'fSrc', 'fPfx', 'fScore', 'fNew']) $('#' + id).addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(() => { state.page = 1; loadIps(); }, 250); });
+$('#prev').onclick = () => { state.page--; loadIps(); }; $('#next').onclick = () => { state.page++; loadIps(); };
+document.querySelectorAll('th[data-s]').forEach(th => th.onclick = () => { const s = th.dataset.s; state.order = state.sort === s && state.order === 'desc' ? 'asc' : 'desc'; state.sort = s; state.page = 1; loadIps(); });
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  for (const t of ['ips', 'net', 'pfx']) $('#tab-' + t).hidden = t !== b.dataset.tab; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+loadScans();
+</script>
+</body>
+</html>
